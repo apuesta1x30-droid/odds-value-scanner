@@ -1,0 +1,39 @@
+name: Keep Alive Repo
+
+on:
+  schedule:
+    - cron: "0 3 1,15 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  keep-alive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Actualizar archivo keepalive
+        run: |
+          TS=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          echo "last_keepalive: $TS" > KEEPALIVE.md
+          echo "" >> KEEPALIVE.md
+          echo "Este archivo se actualiza automaticamente dos veces al mes" >> KEEPALIVE.md
+          echo "para mantener el repositorio activo y evitar que GitHub" >> KEEPALIVE.md
+          echo "desactive los workflows programados tras 60 dias sin actividad." >> KEEPALIVE.md
+
+      - name: Commit y push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add KEEPALIVE.md
+          if git diff --cached --quiet; then
+            echo "No hay cambios que commitear."
+          else
+            git commit -m "chore: keepalive automatico $(date -u +%Y-%m-%d)"
+            git push
+          fi
