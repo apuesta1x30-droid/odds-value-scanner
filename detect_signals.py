@@ -26,7 +26,8 @@ SCAN_HOURS = [6, 13, 20]
 # Archivos de memoria
 STATE_FILE = Path("sent_signals.json")
 BOT_STATE_FILE = Path("bot_state.json")
-DEDUP_HOURS = 6
+DEDUP_DAYS = 7          # memoria de señales enviadas (limpieza)
+MIN_ODD_CHANGE = 0.05   # cambio mínimo de cuota para reenviar la misma señal
 
 # Ligas a escanear
 SPORT_KEYS = [
@@ -465,12 +466,18 @@ def main():
 
     sent_state = load_json_file(STATE_FILE, {})
     now = datetime.now(timezone.utc)
-    cutoff = now - timedelta(hours=DEDUP_HOURS)
+    cutoff = now - timedelta(days=DEDUP_DAYS)
 
-    sent_state = {
-        k: v for k, v in sent_state.items()
-        if datetime.fromisoformat(v) > cutoff
-    }
+    # Limpia entradas antiguas (admite formato viejo string y nuevo dict)
+    clean_state = {}
+    for k, v in sent_state.items():
+        try:
+            t = datetime.fromisoformat(v["time"] if isinstance(v, dict) else v)
+            if t > cutoff:
+                clean_state[k] = v
+        except Exception:
+            continue
+    sent_state = clean_state
 
     all_signals = []
     all_near = []
@@ -575,14 +582,17 @@ def main():
         else:
             signal_id = f"{s['sport_key']}|{s['home_team']}|{s['away_team']}|{s['market']}|{s['outcome']}"
 
-        if signal_id in sent_state:
-            print(f"Señal {i} ignorada (ya enviada): {signal_id}")
-            continue
+        prev = sent_state.get(signal_id)
+        if prev is not None:
+            prev_odd = prev.get("odd") if isinstance(prev, dict) else None
+            if prev_odd is not None and abs(s["odd"] - prev_odd) < MIN_ODD_CHANGE:
+                print(f"Señal {i} ignorada (ya enviada con cuota similar): {signal_id}")
+                continue
 
         message = format_signal_message(s, i)
         if send_telegram_message(telegram_token, telegram_chat_id, message):
             print(f"Señal {i} enviada a Telegram.")
-            sent_state[signal_id] = now.isoformat()
+            sent_state[signal_id] = {"time": now.isoformat(), "odd": s["odd"]}
             sent_count += 1
         else:
             print(f"Error enviando señal {i}.")
